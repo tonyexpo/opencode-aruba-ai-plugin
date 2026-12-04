@@ -125,15 +125,6 @@ export default Plugin.define({
       }
     }
 
-    // Startup: wait (briefly) for the stored credential's models, so the first request in a new
-    // directory already finds them. A slow endpoint must not hold OpenCode: the rest arrives via reload.
-    const initial = discover(undefined, false)
-    const settled = await Promise.race([
-      initial.then(() => true),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 8_000)),
-    ])
-    if (!settled) void initial.then(() => ctx.provider.reload())
-
     await ctx.integration.transform((editor) => {
       editor.method.update({
         integrationID: ID,
@@ -172,6 +163,17 @@ export default Plugin.define({
         integration.name = "Aruba AI"
       })
     })
+
+    // Startup: wait (briefly) for the stored credential's models, so the first request in a new
+    // directory already finds them. A slow endpoint must not hold OpenCode: the rest arrives via reload.
+    // This must run after integration.transform: OpenCode refreshes an expired token only when the
+    // method's refresh is registered, otherwise /models gets the stale token and answers 401.
+    const initial = discover(undefined, false)
+    const settled = await Promise.race([
+      initial.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 8_000)),
+    ])
+    if (!settled) void initial.then(() => ctx.provider.reload())
 
     await ctx.provider.transform((editor) => {
       const info = {
