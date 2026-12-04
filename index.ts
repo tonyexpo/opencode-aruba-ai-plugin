@@ -1,4 +1,7 @@
 import { Integration, Plugin, type Credential, type Model, type Provider } from "@opencode/plugin"
+import { appendFileSync, mkdirSync, statSync, truncateSync } from "node:fs"
+import { homedir } from "node:os"
+import path from "node:path"
 
 /**
  * Aruba AI for OpenCode.
@@ -14,8 +17,7 @@ const METHOD = Integration.MethodID.make("client-credentials")
 const DEFAULT_TOKEN_URL = "https://mylogin.aruba.it/auth/realms/cmp-new-apikey-ai/protocol/openid-connect/token"
 const DEFAULT_BASE_URL = "https://apiaruba.it/aiplatform/v1"
 const PACKAGE = "@opencode/ai/providers/openai-compatible"
-// Models that cannot chat: they are not offered in the model picker.
-const NON_CHAT = /(embed|bge-|rerank|whisper|tts|transcri|moderation)/i
+const LOG_FILE = path.join(process.env.XDG_STATE_HOME ?? path.join(homedir(), ".local", "state"), "opencode", "aruba-ai.log")
 
 interface Options {
   /** Keycloak token endpoint. */
@@ -26,7 +28,7 @@ interface Options {
   context?: number
   /** Max output tokens used when /models does not report one. */
   output?: number
-  /** Per-model overrides, keyed by model id: { name, context, output, tools, input }. */
+  /** Per-model overrides, keyed by model id: { name, context, output, tools, input, disabled }. */
   models?: Record<string, ModelOverride>
 }
 
@@ -43,6 +45,9 @@ interface RemoteModel {
   id: string
   name?: string
   created?: number
+  /** Aruba (LiteLLM-style) model kind: chat, embedding, image_generation, image_edit... */
+  mode?: string
+  max_input_tokens?: number
   context_length?: number
   max_model_len?: number
   max_context_length?: number
@@ -92,22 +97,42 @@ export default Plugin.define({
     }
 
     /** Loads the models of the active connection and reloads providers when the list changed. */
-    async function discover(access?: string) {
+    let running: Promise<void> | undefined
+    function discover(access?: string, reload = true) {
+      // Login and credential events arrive in bursts: one request at a time is enough.
+      running ??= load(access, reload).finally(() => (running = undefined))
+      return running
+    }
+    async function load(access: string | undefined, reload: boolean) {
       try {
         if (!access) {
           const connection = await ctx.integration.connection.active(ID)
           const credential = connection ? await ctx.integration.connection.resolve(connection) : undefined
-          if (credential?.type !== "oauth") return
+          if (credential?.type !== "oauth") {
+            log(connection ? "active connection has no OAuth credential" : "not connected yet")
+            return
+          }
           access = credential.access
         }
         const models = await listModels(access)
         const changed = JSON.stringify(models) !== JSON.stringify(discovered.models)
         discovered.models = models
-        if (changed) await ctx.provider.reload()
+        if (!changed) return
+        log(`models: ${models.map((model) => `${model.id} [${model.mode ?? "?"}]`).join(", ")}`)
+        if (reload) await ctx.provider.reload()
       } catch (error) {
-        console.warn(error instanceof Error ? error.message : String(error))
+        log(`discovery failed: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
+
+    // Startup: wait (briefly) for the stored credential's models, so the first request in a new
+    // directory already finds them. A slow endpoint must not hold OpenCode: the rest arrives via reload.
+    const initial = discover(undefined, false)
+    const settled = await Promise.race([
+      initial.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 8_000)),
+    ])
+    if (!settled) void initial.then(() => ctx.provider.reload())
 
     await ctx.integration.transform((editor) => {
       editor.method.update({
@@ -130,7 +155,8 @@ export default Plugin.define({
           void discover(credential.access)
           return {
             mode: "auto",
-            url: "https://www.cloud.it/ai-stack/ai-models/",
+            // No browser step: an empty URL is printed but never opened.
+            url: "",
             instructions: "Aruba AI: credentials verified.",
             callback: Promise.resolve(credential),
           }
@@ -156,28 +182,59 @@ export default Plugin.define({
         package: PACKAGE,
         settings: { baseURL },
       } as unknown as Provider.Info
-      const models = (discovered.models ?? [])
-        .filter((remote) => !NON_CHAT.test(remote.id) || options.models?.[remote.id])
+      const remotes = discovered.models ?? []
+      // Aruba tags chat models with mode "chat": when the endpoint reports modes, keep only those.
+      const tagged = remotes.some((remote) => remote.mode !== undefined)
+      const models = remotes
+        .filter((remote) => !tagged || remote.mode === "chat" || options.models?.[remote.id])
         .filter((remote) => !options.models?.[remote.id]?.disabled)
         .map((remote) => toModel(remote, options))
       editor.add({ info, models })
     })
 
-    // Startup: the stored credential (refreshed if needed) gives the current model list.
-    void discover()
+    // Login, logout and account switches: discover again once the credential is stored.
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        for await (const event of ctx.event.subscribe({
+          types: ["integration.updated", "credential.updated", "credential.switched"],
+          signal: controller.signal,
+        })) {
+          if (!JSON.stringify(event).includes(ID)) continue
+          void discover()
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) log(`event stream stopped: ${String(error)}`)
+      }
+    })()
+    return () => controller.abort()
   },
 })
+
+/** Diagnostics for `~/.local/state/opencode/aruba-ai.log`. Never pass tokens or secrets. */
+function log(message: string) {
+  try {
+    mkdirSync(path.dirname(LOG_FILE), { recursive: true })
+    if ((statSync(LOG_FILE, { throwIfNoEntry: false })?.size ?? 0) > 1_000_000) truncateSync(LOG_FILE)
+    appendFileSync(LOG_FILE, `${new Date().toISOString()} ${message}\n`)
+  } catch {
+    // Logging must never break the plugin.
+  }
+}
 
 function toModel(remote: RemoteModel, options: Options): Model.Info {
   const override = options.models?.[remote.id] ?? {}
   const context =
     override.context ??
+    remote.max_input_tokens ??
     remote.context_length ??
     remote.max_model_len ??
     remote.max_context_length ??
     options.context ??
     128_000
-  const output = override.output ?? remote.max_output_tokens ?? options.output ?? Math.min(16_384, context)
+  // An output limit as large as the whole context leaves no room for the prompt: use the default instead.
+  const reported = remote.max_output_tokens !== undefined && remote.max_output_tokens < context ? remote.max_output_tokens : undefined
+  const output = override.output ?? reported ?? Math.min(options.output ?? 16_384, context)
   return {
     id: remote.id,
     modelID: remote.id,

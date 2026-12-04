@@ -41,9 +41,9 @@ Le credenziali restano nell'archivio credenziali di OpenCode: il Client ID come 
 
 ## Modelli
 
-All'avvio, e a ogni login, il plugin legge `GET /v1/models` e registra i modelli di chat. Quelli che non servono per la chat (embedding, rerank, trascrizione...) sono esclusi.
+All'avvio, a ogni login e a ogni cambio di account il plugin legge `GET /v1/models`. Aruba indica per ogni modello il campo `mode` (`chat`, `embedding`, `image_generation`, `image_edit`): nel selettore finiscono solo i modelli `chat`. Un modello escluso si può forzare elencandolo in `models` nelle opzioni.
 
-Quando `/models` non indica il contesto massimo, il plugin usa 128k token di contesto e 16k di output. Puoi cambiare questi valori, modello per modello, con le opzioni.
+Contesto e output massimi vengono da `max_input_tokens` / `max_output_tokens` quando Aruba li riporta. Altrimenti il plugin usa 128k token di contesto e 16k di output, valori che puoi cambiare, anche modello per modello, con le opzioni. Il plugin non contiene dati fissi sui singoli modelli.
 
 ## Opzioni
 
@@ -82,6 +82,10 @@ node scripts/probe.mjs --out models.json
 ```
 
 Lo script chiede Client ID e Client Secret (il secret non viene mostrato), oppure li legge da `ARUBA_CLIENT_ID` e `ARUBA_CLIENT_SECRET`. Prende un token, elenca i modelli e, con `--out`, salva la risposta di `/models`. Non stampa mai né il secret né il token.
+
+## Diagnostica
+
+Il plugin scrive in `~/.local/state/opencode/aruba-ai.log` l'elenco dei modelli trovati e gli eventuali errori (token o `/models`). Nel log non finiscono mai token né secret.
 
 ## Licenza
 
