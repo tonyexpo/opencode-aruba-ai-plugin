@@ -35,9 +35,9 @@ function ask(question, hidden = false) {
 }
 
 const clientId = process.env.ARUBA_CLIENT_ID || (await ask("Client ID: "))
-const clientSecret = process.env.ARUBA_CLIENT_SECRET || (await ask("Client secret (non visibile): ", true))
+const clientSecret = process.env.ARUBA_CLIENT_SECRET || (await ask("Client secret (hidden): ", true))
 if (!clientId || !clientSecret) {
-  console.error("Servono client ID e client secret.")
+  console.error("Client ID and client secret are required.")
   process.exit(1)
 }
 
@@ -49,34 +49,34 @@ const tokenResponse = await fetch(TOKEN_URL, {
 })
 const tokenBody = await tokenResponse.json().catch(() => ({}))
 if (!tokenResponse.ok || !tokenBody.access_token) {
-  console.error(`   ERRORE ${tokenResponse.status}: ${tokenBody.error ?? ""} ${tokenBody.error_description ?? ""}`)
+  console.error(`   ERROR ${tokenResponse.status}: ${tokenBody.error ?? ""} ${tokenBody.error_description ?? ""}`)
   process.exit(1)
 }
 console.log(`   OK  token_type=${tokenBody.token_type}  expires_in=${tokenBody.expires_in}s  scope=${tokenBody.scope ?? "-"}`)
-console.log(`   campi della risposta: ${Object.keys(tokenBody).join(", ")}`)
+console.log(`   response fields: ${Object.keys(tokenBody).join(", ")}`)
 
-console.log(`\n2) Modelli: GET ${BASE_URL}/models`)
+console.log(`\n2) Models: GET ${BASE_URL}/models`)
 const modelsResponse = await fetch(`${BASE_URL}/models`, {
   headers: { Authorization: `Bearer ${tokenBody.access_token}`, Accept: "application/json" },
 })
 const modelsText = await modelsResponse.text()
 if (!modelsResponse.ok) {
-  console.error(`   ERRORE ${modelsResponse.status}: ${modelsText.slice(0, 500)}`)
+  console.error(`   ERROR ${modelsResponse.status}: ${modelsText.slice(0, 500)}`)
   process.exit(1)
 }
 let models
 try {
   models = JSON.parse(modelsText)
 } catch {
-  console.error(`   Risposta non JSON: ${modelsText.slice(0, 500)}`)
+  console.error(`   Not a JSON response: ${modelsText.slice(0, 500)}`)
   process.exit(1)
 }
 const list = Array.isArray(models) ? models : (models.data ?? [])
-console.log(`   OK  ${list.length} modelli`)
-for (const model of list) console.log(`   - ${model.id ?? JSON.stringify(model)}`)
-if (list[0]) console.log(`\n   esempio di voce completa:\n${JSON.stringify(list[0], null, 2)}`)
+console.log(`   OK  ${list.length} models`)
+for (const model of list) console.log(`   - ${model.id ?? JSON.stringify(model)}${model.mode ? `  [${model.mode}]` : ""}`)
+if (list[0]) console.log(`\n   first entry, as returned:\n${JSON.stringify(list[0], null, 2)}`)
 
 if (out) {
   await writeFile(out, JSON.stringify(models, null, 2) + "\n")
-  console.log(`\nRisposta completa di /models salvata in ${out}`)
+  console.log(`\nFull /models response saved to ${out}`)
 }

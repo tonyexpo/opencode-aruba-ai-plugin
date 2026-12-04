@@ -3,6 +3,20 @@
   "name": "opencode-aruba-ai-plugin",
   "version": "0.1.0",
   "description": "Aruba Cloud AI provider for OpenCode: login with Client ID + Client Secret, automatic token refresh, model discovery",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "aruba",
+    "aruba-cloud",
+    "llm",
+    "openai-compatible",
+    "oauth2"
+  ],
+  "author": "Antonio Esposito",
+  "homepage": "https://github.com/tonyexpo/opencode-aruba-ai-plugin#readme",
+  "bugs": {
+    "url": "https://github.com/tonyexpo/opencode-aruba-ai-plugin/issues"
+  },
   "type": "module",
   "license": "Apache-2.0",
   "repository": {
@@ -15,7 +29,11 @@
   },
   "files": [
     "index.ts",
-    "scripts"
+    "scripts",
+    "README.md",
+    "README.it.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
