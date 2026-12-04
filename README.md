@@ -57,6 +57,8 @@ aruba-ai  local    /home/you/opencode-aruba-ai-plugin
 
 OpenCode watches the folder, so edits to `index.ts` are picked up without restarting.
 
+If `opencode plugin list` prints `No plugins found`, run it again after a few seconds. The first time OpenCode works in a folder, or after `index.ts` changes, it reloads the plugin, and the command can answer before loading has finished.
+
 ## Sign in
 
 **In the terminal UI:** type `/connect`, pick **Aruba AI**, then **Client ID + Client Secret**, and fill in the two fields.

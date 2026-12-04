@@ -57,6 +57,8 @@ aruba-ai  local    /home/tuo-utente/opencode-aruba-ai-plugin
 
 OpenCode tiene d'occhio la cartella: le modifiche a `index.ts` vengono caricate senza riavviare.
 
+Se `opencode plugin list` risponde `No plugins found`, rilancialo dopo qualche secondo. La prima volta che OpenCode lavora in una cartella, o dopo una modifica a `index.ts`, ricarica il plugin, e il comando può rispondere prima che il caricamento sia finito.
+
 ## Login
 
 **Dall'interfaccia di OpenCode:** scrivi `/connect`, scegli **Aruba AI** e poi **Client ID + Client Secret**, quindi compila i due campi.
